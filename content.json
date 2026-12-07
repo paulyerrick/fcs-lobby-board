@@ -1,0 +1,30 @@
+{
+  "org": "Flatirons",
+  "campus": "Lafayette",
+  "footerLine": "flatironschurch.com",
+  "slideSeconds": 14,
+  "services": [
+    { "day": 6, "time": "17:00", "label": "Saturday", "display": "5:00 PM" },
+    { "day": 0, "time": "09:00", "label": "Sunday", "display": "9:00 AM" },
+    { "day": 0, "time": "11:00", "label": "Sunday", "display": "11:00 AM" }
+  ],
+  "slides": [
+    {
+      "kind": "times",
+      "eyebrow": "Welcome",
+      "headline": "You're in the right place",
+      "sub": "Grab a coffee, find a seat. We're glad you're here."
+    },
+    {
+      "kind": "text",
+      "eyebrow": "New here?",
+      "headline": "Start at the Welcome Desk",
+      "sub": "Someone will walk you through what's next."
+    },
+    {
+      "kind": "countdown",
+      "eyebrow": "Next service",
+      "sub": ""
+    }
+  ]
+}

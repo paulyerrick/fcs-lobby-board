@@ -1,0 +1,257 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Vibe Board Kiosk</title>
+<style>
+  :root{
+    --bg:#0a0c0f;
+    --fg:#f7f5f2;
+    --muted:#a7a29a;
+    --accent:#e9a13b;
+    --line:rgba(247,245,242,.14);
+    --pad:5vmin;
+  }
+  *{box-sizing:border-box;margin:0;padding:0}
+  html,body{height:100%;overflow:hidden;background:var(--bg);color:var(--fg);
+    font-family:-apple-system,BlinkMacSystemFont,"SF Pro Display","Helvetica Neue",Inter,system-ui,sans-serif;
+    -webkit-font-smoothing:antialiased;cursor:none}
+  #stage{position:fixed;inset:0;display:grid;
+    grid-template-rows:auto 1fr auto;
+    padding:var(--pad);
+    background:
+      radial-gradient(120vmax 80vmax at 82% -10%, rgba(233,161,59,.16), transparent 60%),
+      radial-gradient(90vmax 60vmax at -10% 110%, rgba(233,161,59,.07), transparent 55%),
+      var(--bg);}
+  /* header */
+  #brand{display:flex;align-items:center;gap:1.6vmin}
+  #mark{width:3.4vmin;height:3.4vmin;flex:0 0 auto}
+  #mark path,#mark circle,#mark rect{fill:none;stroke:var(--accent);stroke-width:2.2}
+  #org{font-size:1.9vmin;letter-spacing:.34em;text-transform:uppercase;color:var(--fg);opacity:.92}
+  #campus{font-size:1.5vmin;letter-spacing:.22em;text-transform:uppercase;color:var(--muted)}
+  /* slide */
+  #slideArea{display:grid;place-items:center;text-align:center;padding:2vmin 0}
+  .slide{grid-area:1/1;max-width:min(88vw,2400px);opacity:0;transform:translateY(1.4vmin);
+    transition:opacity .9s ease,transform .9s ease;pointer-events:none}
+  .slide[data-active]{opacity:1;transform:none}
+  .eyebrow{font-size:1.9vmin;letter-spacing:.4em;text-transform:uppercase;color:var(--accent);margin-bottom:2.4vmin}
+  h1{font-size:9.2vmin;line-height:.98;font-weight:700;letter-spacing:-.03em}
+  h1.small{font-size:6.4vmin}
+  .sub{margin-top:3vmin;font-size:2.5vmin;line-height:1.4;color:var(--muted);font-weight:400}
+  .sub strong{color:var(--fg);font-weight:600}
+  .times{display:flex;gap:5vmin;justify-content:center;margin-top:4.4vmin;flex-wrap:wrap}
+  .time{text-align:left;border-left:2px solid var(--line);padding-left:2vmin}
+  .time .d{font-size:1.7vmin;letter-spacing:.28em;text-transform:uppercase;color:var(--muted)}
+  .time .t{font-size:4.2vmin;font-weight:700;letter-spacing:-.02em;line-height:1.15}
+  /* footer */
+  #foot{display:flex;align-items:flex-end;justify-content:space-between;gap:4vmin;
+    border-top:1px solid var(--line);padding-top:2.4vmin}
+  #ticker{font-size:1.9vmin;letter-spacing:.2em;text-transform:uppercase;color:var(--muted)}
+  #ticker b{color:var(--fg);font-weight:600;letter-spacing:.2em}
+  #next{font-size:1.9vmin;letter-spacing:.18em;text-transform:uppercase;color:var(--muted);text-align:right}
+  #next b{color:var(--accent);font-weight:700;letter-spacing:.12em}
+  #clock{font-size:3.2vmin;font-weight:600;letter-spacing:.02em;font-variant-numeric:tabular-nums;line-height:1}
+  #date{font-size:1.6vmin;letter-spacing:.26em;text-transform:uppercase;color:var(--muted);margin-top:.8vmin}
+  #right{text-align:right}
+  /* burn-in drift */
+  @keyframes drift{
+    0%{transform:translate(0,0)}25%{transform:translate(-.35vmin,.25vmin)}
+    50%{transform:translate(.25vmin,-.3vmin)}75%{transform:translate(.3vmin,.2vmin)}
+    100%{transform:translate(0,0)}
+  }
+  #stage{animation:drift 240s ease-in-out infinite}
+  @media (prefers-reduced-motion:reduce){#stage{animation:none}.slide{transition-duration:.01s}}
+  /* static / debug */
+  body.static .slide{transition:none}
+  #err{position:fixed;left:2vmin;bottom:2vmin;color:#ff8a80;font:14px monospace;display:none}
+</style>
+</head>
+<body>
+<div id="stage">
+  <header id="brand">
+    <svg id="mark" viewBox="0 0 40 40" aria-hidden="true">
+      <path d="M6 30 L20 8 L34 30"/><path d="M12 30 L20 18 L28 30"/>
+    </svg>
+    <div>
+      <div id="org">Flatirons</div>
+      <div id="campus">&nbsp;</div>
+    </div>
+  </header>
+
+  <main id="slideArea"></main>
+
+  <footer id="foot">
+    <div>
+      <div id="clock">--:--</div>
+      <div id="date">&nbsp;</div>
+    </div>
+    <div id="ticker">&nbsp;</div>
+    <div id="next">&nbsp;</div>
+  </footer>
+</div>
+<div id="err"></div>
+
+<script>
+(function(){
+  "use strict";
+
+  // Fallback used if content.json is unreachable (offline-safe).
+  var DEFAULTS = {
+    campus: "Lafayette",
+    org: "Flatirons",
+    footerLine: "flatironschurch.com",
+    slideSeconds: 14,
+    services: [
+      {day: 6, time: "17:00", label: "Saturday", display: "5:00 PM"},
+      {day: 0, time: "09:00", label: "Sunday", display: "9:00 AM"},
+      {day: 0, time: "11:00", label: "Sunday", display: "11:00 AM"}
+    ],
+    slides: [
+      {eyebrow: "Welcome", headline: "You're in the right place", sub: "Grab a coffee, find a seat. We're glad you're here.", kind: "times"},
+      {eyebrow: "New here?", headline: "Start at the Welcome Desk", sub: "Someone will walk you through what's next.", kind: "text"},
+      {eyebrow: "Today", headline: "Service starts soon", sub: "", kind: "countdown"}
+    ]
+  };
+
+  var data = DEFAULTS;
+  var slides = [];
+  var idx = 0, timer = null;
+  var slideMs = 14000;
+
+  function esc(s){ return String(s==null?"":s).replace(/[&<>"']/g, function(c){
+    return {"&":"&amp;","<":"&lt;",">":"&gt;","\"":"&quot;","'":"&#39;"}[c]; }); }
+
+  function timesBlock(){
+    var order = data.services.slice().sort(function(a,b){
+      var rank = {6:0,0:1};
+      return (rank[a.day]||9) - (rank[b.day]||9) || a.time.localeCompare(b.time);
+    });
+    var seen = {}, groups = [];
+    order.forEach(function(s){
+      if(!seen[s.label]){ seen[s.label]=[]; groups.push(s.label); }
+      seen[s.label].push(s.display);
+    });
+    return groups.map(function(g){
+      return '<div class="time"><div class="d">'+esc(g)+'</div><div class="t">'+esc(seen[g].join(" & "))+'</div></div>';
+    }).join("");
+  }
+
+  function nextService(){
+    var now = new Date();
+    var best = null;
+    for(var d=0; d<8; d++){
+      data.services.forEach(function(s){
+        var parts = s.time.split(":");
+        var t = new Date(now.getFullYear(), now.getMonth(), now.getDate()+d, +parts[0], +parts[1], 0, 0);
+        var delta = (t.getDay()===s.day) ? 0 : ((s.day - t.getDay() + 7) % 7);
+        t.setDate(t.getDate() + delta);
+        if(t.getTime() > now.getTime() && (!best || t < best.at)) best = {at: t, svc: s};
+      });
+      if(best) break;
+    }
+    return best;
+  }
+
+  function humanDelta(ms){
+    var m = Math.floor(ms/60000);
+    if(m < 1) return "starting now";
+    if(m < 60) return "in " + m + (m===1?" min":" mins");
+    var h = Math.floor(m/60), mm = m%60;
+    if(h < 24) return "in " + h + " hr" + (mm?" " + mm + " min":"");
+    var days = Math.floor(h/24);
+    return "in " + days + (days===1?" day":" days");
+  }
+
+  function build(){
+    document.getElementById("org").textContent = data.org || "Flatirons";
+    document.getElementById("campus").textContent = data.campus || "";
+    slideMs = Math.max(5, +(data.slideSeconds||14)) * 1000;
+
+    var area = document.getElementById("slideArea");
+    area.innerHTML = "";
+    (data.slides || DEFAULTS.slides).forEach(function(s, i){
+      var el = document.createElement("section");
+      el.className = "slide";
+      el.dataset.i = i;
+      var h = '<div class="eyebrow">'+esc(s.eyebrow||"")+'</div>';
+      if(s.kind !== "countdown"){
+        h += '<h1>'+esc(s.headline||"")+'</h1>';
+      }
+      if(s.kind === "times"){
+        h += '<div class="times">'+timesBlock()+'</div>';
+        if(s.sub) h += '<div class="sub">'+esc(s.sub)+'</div>';
+      } else if(s.kind === "countdown"){
+        h += '<h1 class="small" data-countdown-big style="font-variant-numeric:tabular-nums">—</h1>'+
+             '<div class="sub" data-countdown-sub>—</div>';
+        if(s.sub) h += '<div class="sub">'+esc(s.sub)+'</div>';
+      } else {
+        if(s.sub) h += '<div class="sub">'+esc(s.sub)+'</div>';
+      }
+      el.innerHTML = h;
+      area.appendChild(el);
+    });
+    slides = Array.prototype.slice.call(area.children);
+    show(0);
+  }
+
+  function show(i){
+    idx = i % slides.length;
+    slides.forEach(function(el, n){ el.toggleAttribute("data-active", n === idx); });
+    clearTimeout(timer);
+    if(!document.body.classList.contains("static"))
+      timer = setTimeout(function(){ show(idx+1); }, slideMs);
+  }
+
+  function tick(){
+    var now = new Date();
+    var hh = now.getHours(), mm = now.getMinutes();
+    var h12 = hh % 12; if(h12 === 0) h12 = 12;
+    document.getElementById("clock").textContent = h12 + ":" + String(mm).padStart(2,"0");
+    document.getElementById("date").textContent = now.toLocaleDateString(undefined,
+      {weekday:"long", month:"long", day:"numeric"});
+    var ns = nextService();
+    var nextEl = document.getElementById("next");
+    if(ns){
+      nextEl.innerHTML = esc(ns.svc.label) + " " + esc(ns.svc.display) + " &nbsp;·&nbsp; <b>" + esc(humanDelta(ns.at - now)) + "</b>";
+      var big = document.querySelector("[data-countdown-big]");
+      var csub = document.querySelector("[data-countdown-sub]");
+      if(big && csub){
+        var left = Math.max(0, ns.at - now);
+        var d = Math.floor(left/86400000), h = Math.floor(left/3600000)%24,
+            m = Math.floor(left/60000)%60, s = Math.floor(left/1000)%60;
+        var pad = function(n){ return String(n).padStart(2,"0"); };
+        big.textContent = (d > 0 ? d + "d " : "") + pad(h) + ":" + pad(m) + ":" + pad(s);
+        csub.innerHTML = "until <strong>" + esc(ns.svc.label) + " " + esc(ns.svc.display) + "</strong>";
+      }
+    }
+    document.getElementById("ticker").innerHTML = "Services &nbsp; <b>" +
+      (data.services||[]).map(function(s){ return esc(s.display); }).join(" &nbsp;·&nbsp; ") +
+      "</b> &nbsp;·&nbsp; " + esc(data.footerLine||"");
+  }
+
+  function start(){
+    build();
+    tick();
+    setInterval(tick, 1000);
+    var params = new URLSearchParams(location.search);
+    if(params.has("static")) document.body.classList.add("static");
+    if(params.has("slide")){
+      document.body.classList.add("static");
+      show(Math.max(0, (+params.get("slide")||1) - 1));
+    }
+  }
+
+  fetch("content.json", {cache:"no-store"})
+    .then(function(r){ if(!r.ok) throw new Error("HTTP " + r.status); return r.json(); })
+    .then(function(j){ data = Object.assign({}, DEFAULTS, j); start(); })
+    .catch(function(e){
+      var box = document.getElementById("err");
+      box.style.display = "block";
+      box.textContent = "content.json: " + e.message;
+      start();
+    });
+})();
+</script>
+</body>
+</html>
